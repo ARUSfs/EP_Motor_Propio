@@ -1,4 +1,4 @@
-%% Datos
+%% Estator
 
 % Eléctricos
 Vn = 350; %V
@@ -33,15 +33,15 @@ alpha_chaflan = 30; %deg
 ksat = 1.225;
 Kst = 0.95;
 kfill = 0.55;
-%% Ecuaciones Corregidas
+%% Ecuaciones
 
 syms Dei;
 
 % Paso linear de ranura y diente (en mm)
-tau_d = (pi*Dei)/Ns;
+tau_est_d = (pi*Dei)/Ns;
 
 % Flujo magnético máximo (Unidades T*mm2, el factor 10^-6 se cancelará luego)
-Phi_d_max = B_delta * tau_d * Lu * ksat;
+Phi_d_max = B_delta * tau_est_d * Lu * ksat;
 
 % Ancho del cuerpo del diente (en mm)
 w_cd = Phi_d_max/(Kst * Lu * B_cd);
@@ -53,17 +53,17 @@ A_carga_Am = Sigma_tan/B_delta;
 A_carga_Amm = A_carga_Am / 1000;
 
 % Area útil
-A_u = (A_carga_Amm*tau_d)/(kfill*J);
+A_u = (A_carga_Amm*tau_est_d)/(kfill*J);
 
 % Altura del diente (usamos A/mm para que cruce bien con J en A/mm2)
-hd = (A_carga_Amm*tau_d)/(kfill*J*(tau_d-w_cd));
+hd = (A_carga_Amm*tau_est_d)/(kfill*J*(tau_est_d-w_cd));
 
 % Profundidad de zapata 
 % (Usamos A_carga_Am en A/m porque Uo está en H/m y las unidades cuadran a mm)
-hz = (Uo*A_carga_Am*tau_d)/(2*(B_sat-B_delta)) * (w_sz/delta);
+hz = (Uo*A_carga_Am*tau_est_d)/(2*(B_sat-B_delta)) * (w_sz/delta);
 
 % Altura zapata
-Deltax = ((tau_d-w_sz)-w_cd)/2;
+Deltax = ((tau_est_d-w_sz)-w_cd)/2;
 dchaflan = Deltax*tand(alpha_chaflan);
 
 % Altura Yugo
@@ -76,35 +76,37 @@ eq = Dext == Dei + 2*(hd + hz + dchaflan + hy);
 % Resolver y mostrar
 Dei_solucion = vpasolve(eq, Dei);
 
-% 1. Evaluar las variables simbólicas y convertirlas a números decimales
-Dei_val = double(Dei_solucion);
-tau_val = double(subs(tau_d, Dei, Dei_val));
-wcd_val = double(subs(w_cd, Dei, Dei_val));
-Au_val  = double(subs(A_u, Dei, Dei_val));
-hd_val  = double(subs(hd, Dei, Dei_val));
-hz_val  = double(subs(hz, Dei, Dei_val));
-dchaflan_val = double(subs(dchaflan, Dei, Dei_val));
-hy_val  = double(subs(hy, Dei, Dei_val));
+%% Rotor
 
-% 2. Definir las columnas: Nombres enteros, Valores y Unidades
-Variable = {'Paso de ranura y diente (tau)'; ...
-            'Ancho cuerpo del diente (wcd)'; ...
-            'Área útil (Au)'; ...
-            'Altura del diente (hd)'; ...
-            'Profundidad de zapata (hz)'; ...
-            'Altura del chaflán (dchaflan)'; ...
-            'Altura del yugo (hy)'; ...
-            'Diámetro Interno (Dei)'};
-            
-Valor = [tau_val; wcd_val; Au_val; hd_val; hz_val; dchaflan_val; hy_val; Dei_val];
+% Mecánicos
+D_eje = 20; %mm
 
-Unidad = {'mm'; 'mm'; 'mm2'; 'mm'; 'mm'; 'mm'; 'mm'; 'mm'};
+% Magnéticos
+Bry = 1.4; %Tesla
 
-% 3. Crear la tabla de MATLAB
-Tabla_Resultados = table(Variable, Valor, Unidad);
+% Constantes
+alpha_polar = 0.75;
 
-% 4. Exportar la tabla a un archivo CSV
-writetable(Tabla_Resultados, 'resultados_motor.csv');
+%% Ecuaciones
 
-% Mensaje de confirmación
-disp('¡Archivo resultados_motor.csv exportado correctamente!');
+% Diámetro externo rotor
+Dre = Dei + 2*delta;
+
+% Paso polar rotor
+tau_rot_u = (pi*Dre)/(2*p);
+
+% Factor de concentración
+C_phi = (2*w_m)/(alpha_polar*tau_rot_u);
+
+% Factor de fugas
+Kl = 1 - (B_sat * (2*w_br_ext + w_br_cent) * Kst)/(2 * Br * w_m);
+
+% Longitud de imán
+lm = (Kr * uR * delta_ef)/(C_phi * (((Kl * C_phi * Br)/B_delta) - 1));
+
+% Ángulo imanes
+Beta_m = asind((alpha_polar * tau_rot_u - 2 * w_br_ext)/(2 * w_m));
+
+% Longitud yugo rotor
+w_yugo = (alpha_polar * B_delta * tau_rot_u)/(2 * Kst * B_ry);
+
