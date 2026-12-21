@@ -63,16 +63,17 @@ function optimizar_motor()
     p.k_mec_seg     = 1;        % Factor seguridad pérdidas mecánicas
 
     %% 2. VECTOR DE VARIABLES INDEPENDIENTES (x) Y LÍMITES (ENFOQUE B)
-    % x = [Dei, w_cd, h_y, beta_V_deg, l_m, w_br_ext, w_br_cen, w_ry, idx_wm]
+    % x = [Dei, w_cd, h_ey, beta_V_deg, idx_lm, w_br_ext, w_br_cen, h_ry, idx_wm]
+    % idx_lm es entero -> l_m = idx_lm * 0.5 (ej. 3 -> 1.5 mm, 6 -> 3.0 mm, 14 -> 7.0 mm)
     % idx_wm es entero -> w_m = idx_wm * 0.5 (ej. 9 -> 4.5 mm, 16 -> 8.0 mm, 17 -> 8.5 mm)
-    lb = [56,  6.0,  3.5, 57.5,       1.5, 0.8,      0.8,      3.0,  9];
-    ub = [74,  14.0, 11.0,60.0,       7.0, 2.5,      3.0,      11.0, 30];
+    lb = [56,  6.0,  3.5, 57.5,       3,      0.8,      0.8,      3.0,  9];
+    ub = [74,  14.0, 11.0,60.0,       14,     2.5,      3.0,      11.0, 30];
 
-    % Punto inicial (idx_wm = 17 equivale a w_m = 8.5 mm; debe ser entero)
-    x0 = [62,  8.5,  5.5, 58.5,       2.3, 0.9,      1.0,      5.0,  17];
+    % Punto inicial (idx_lm = 6 -> l_m = 3.0 mm; idx_wm = 17 -> w_m = 8.5 mm; ambos enteros)
+    x0 = [62,  8.5,  5.5, 58.5,       6,      0.9,      1.0,      5.0,  17];
 
-    % Índice de la variable entera (la 9ª: idx_wm)
-    IntCon = 9;
+    % Índices de las variables enteras (5ª: idx_lm y 9ª: idx_wm)
+    IntCon = [5, 9];
 
     %% 3. LLAMADA AL OPTIMIZADOR
     opts = optimoptions('ga', ...
@@ -98,12 +99,12 @@ function optimizar_motor()
     R_eje = p.d_eje / 2;
 
     R_ini_cuerpo = R_ei + r.d_sz + r.d_chaflan;
-    R_fondo_ran  = R_ext - r.h_y;
+    R_fondo_ran  = R_ext - r.h_ey;
     w_zapata     = (pi * r.Dei / p.Ns) - p.w_sz;
     w_ran_inf    = 2 * R_ini_cuerpo * sin(pi/p.Ns) - r.w_cd;
     w_ran_sup    = 2 * R_fondo_ran  * sin(pi/p.Ns) - r.w_cd;
 
-  % Rotor en V: coordenadas (X, Y) de las 4 esquinas del imán derecho de un polo
+    % Rotor en V: coordenadas (X, Y) de las 4 esquinas del imán derecho de un polo
     % P1: esquina inferior cara superior | P2: esquina superior cara superior (junto a puente ext.)
     % P3: esquina superior cara inferior | P4: esquina inferior cara inferior
     x1 = r.w_br_cen / 2;
@@ -116,7 +117,7 @@ function optimizar_motor()
     P3_ext_sup = [x2 + r.l_m * cos(r.beta_V), y2 - r.l_m * sin(r.beta_V)];
     P4_ext_inf = [x1 + r.l_m * cos(r.beta_V), y1 - r.l_m * sin(r.beta_V)];
 
-    w_ry_real  = P4_ext_inf(2) - R_eje; % Espesor real resultante del yugo del rotor
+    h_ry_real  = P4_ext_inf(2) - R_eje; % Espesor real resultante del yugo del rotor
 
     d_hilo_cobre = sqrt(4 * r.S_cond / (pi * p.n_hilos));
     d_hilo_aisl  = p.k_aisl * d_hilo_cobre;
@@ -133,7 +134,7 @@ function optimizar_motor()
         'Paso_angular_deg',      360 / p.Ns, ...
         'Ancho_diente_w_cd_mm',  r.w_cd, ...
         'Altura_diente_hd_mm',   r.h_d, ...
-        'Espesor_yugo_hy_mm',    r.h_y, ...
+        'Espesor_yugo_hy_mm',    r.h_ey, ...
         'Apertura_zapata_wsz_mm',p.w_sz, ...
         'Ancho_zapata_mm',       w_zapata, ...
         'Prof_zapata_dsz_mm',    r.d_sz, ...
@@ -156,7 +157,7 @@ function optimizar_motor()
         'Puente_ext_wbrext_mm',  r.w_br_ext, ...
         'Puente_cen_wbrcen_mm',  r.w_br_cen, ...
         'Bolsa_aire_wraire_mm',  p.w_raire, ...
-        'Yugo_rotor_real_mm',    w_ry_real);
+        'Yugo_rotor_real_mm',    h_ry_real);
 
     CAD.Iman_Coords_XY_mm = table( ...
         [P1_int_der(1); P2_int_sup(1); P3_ext_sup(1); P4_ext_inf(1)], ...
@@ -181,8 +182,10 @@ function optimizar_motor()
     if any(c_final > 1e-3)
         warning('Restricciones incumplidas: %s', num2str(find(c_final > 1e-3)'));
     else
-        fprintf('TODAS LAS RESTRICCIONES CUMPLIDAS (w_m = %.1f mm | alpha_m = %.3f).\n', r.w_m, r.alpha_m);
+        fprintf('TODAS LAS RESTRICCIONES CUMPLIDAS (w_m = %.1f mm | l_m = %.1f mm | alpha_m = %.3f).\n', ...
+                r.w_m, r.l_m, r.alpha_m);
     end
+    fprintf('Variables guardadas en el Workspace: CAD (cotas 3D), RES (electromagnético) y PARAM (entradas).\n');
     disp(CAD.Estator);
     disp(CAD.Rotor);
     disp(CAD.Iman_Coords_XY_mm);
@@ -195,12 +198,12 @@ end
 function [obj, r] = modelo_motor(x, p)
     Dei        = x(1);
     w_cd       = x(2);
-    h_y        = x(3);
+    h_ey       = x(3);
     beta_V_deg = x(4);
-    l_m        = x(5);
+    l_m        = x(5) * 0.5;   % Discretizado en pasos de 0.5 mm
     w_br_ext   = x(6);
     w_br_cen   = x(7);
-    w_ry       = x(8);
+    h_ry       = x(8);
     w_m        = x(9) * 0.5;   % Discretizado en pasos de 0.5 mm
 
     % --- 2.2.2 ROTOR E INDUCCIÓN EN ENTREHIERRO ---
@@ -221,7 +224,7 @@ function [obj, r] = modelo_motor(x, p)
     delta_e = kC * p.delta;
     B_delta = (Kl * C_phi / (1 + p.Kr * (p.ur * delta_e / (l_m * C_phi)))) * p.Br;
 
-    R_re_min = p.d_eje/2 + w_ry + w_m*cos(beta_V) + l_m*sin(beta_V) + ...
+    R_re_min = p.d_eje/2 + h_ry + w_m*cos(beta_V) + l_m*sin(beta_V) + ...
                w_br_cen / (2 * tan(beta_V)) + w_br_ext;
 
     % --- 2.2.1 DIENTES Y YUGO DEL ESTATOR ---
@@ -232,14 +235,14 @@ function [obj, r] = modelo_motor(x, p)
     Deltax    = ((tau_u - p.w_sz) - w_cd) / 2;
     d_chaflan = max(0, Deltax * tand(p.alpha_chaflan));
 
-    h_d = (p.D_estator_ext - Dei)/2 - h_y - d_sz - d_chaflan;
+    h_d = (p.D_estator_ext - Dei)/2 - h_ey - d_sz - d_chaflan;
     A_s = max(1e-3, (tau_u - w_cd) * h_d);
 
     Phi_d_max = B_delta * (tau_u*1e-3) * (p.Lu*1e-3) * p.ksat;
     B_cd_calc = Phi_d_max / (p.Kst * (p.Lu*1e-3) * (w_cd*1e-3));
     Phi_p     = (p.Ns / (2 * p.p)) * Phi_d_max;
-    B_y_calc  = Phi_p / (2 * p.Kst * (p.Lu*1e-3) * (h_y*1e-3));
-    B_ry_calc = (alpha_m * B_delta * (tau_p*1e-3)) / (2 * p.Kst * (w_ry*1e-3));
+    B_y_calc  = Phi_p / (2 * p.Kst * (p.Lu*1e-3) * (h_ey*1e-3));
+    B_ry_calc = (alpha_m * B_delta * (tau_p*1e-3)) / (2 * p.Kst * (h_ry*1e-3));
 
     % --- 2.2.3 MODELO BASE 1 ESPIRA ---
     beta_p = (2 * p.p / p.Ns) * pi;
@@ -331,7 +334,7 @@ function [obj, r] = modelo_motor(x, p)
     p_fe_yugo   = p.kh*p.fe*(B_y_calc^p.n_steinmetz)  + kc*(p.fe^2)*(B_y_calc^2)  + p.kexc*(p.fe^1.5)*(B_y_calc^1.5);
 
     V_dientes = p.Ns * (w_cd * h_d) * p.Lu * p.Kst * 1e-9;
-    V_yugo    = (pi/4) * (p.D_estator_ext^2 - (p.D_estator_ext - 2*h_y)^2) * p.Lu * p.Kst * 1e-9;
+    V_yugo    = (pi/4) * (p.D_estator_ext^2 - (p.D_estator_ext - 2*h_ey)^2) * p.Lu * p.Kst * 1e-9;
     P_Fe      = p.rho_Fe * (V_dientes * p_fe_diente + V_yugo * p_fe_yugo);
 
     w_slot = 2 * pi * p.Ns * (p.Nn / 60);
@@ -349,9 +352,9 @@ function [obj, r] = modelo_motor(x, p)
     obj = -Te / max(Ploss, 1e-3);
 
     r = struct('Dei',Dei, 'Dre',Dre, 'w_cd',w_cd, 'h_d',h_d, 'd_sz',d_sz, ...
-               'd_chaflan',d_chaflan, 'h_y',h_y, 'w_m',w_m, 'l_m',l_m, ...
+               'd_chaflan',d_chaflan, 'h_ey',h_ey, 'w_m',w_m, 'l_m',l_m, ...
                'alpha_m',alpha_m, 'w_br_ext',w_br_ext, 'w_br_cen',w_br_cen, ...
-               'beta_V',beta_V, 'w_ry',w_ry, 'R_re_min',R_re_min, 'B_delta',B_delta, ...
+               'beta_V',beta_V, 'h_ry',h_ry, 'R_re_min',R_re_min, 'B_delta',B_delta, ...
                'B_cd_calc',B_cd_calc, 'B_y_calc',B_y_calc, 'B_ry_calc',B_ry_calc, ...
                'W',W, 'Npp',Npp, 'Is_RMS',Is_RMS, 'S_cond',S_cond, ...
                'S_cond_lim',S_cond_lim, 'kR',kR, 'Te',Te, 'Ploss',Ploss, ...
